@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이서 AR 0단계</title>
+<meta name="claude:search" content="휴대폰 카메라로 종이나 화면에 띄운 ArUco 마커를 비추면 그 위에 금색 3D 큐브가 솟아오르는 마커 기반 증강현실 연습 페이지입니다. 실시간 카메라 모드와 사진을 찍어 확인하는 모드가 있고, 남색 바탕에 금색 선으로 그린 HUD 느낌입니다. AR 마커 추적, 웹 AR 데모와 비슷합니다.">
+<style>
+/* VOICE: 차분한 집사 HUD, 짧고 친절한 안내
+   IDEA: 실험실 작업대 위의 관측 창
+   PICTURE: 카메라 화면과 금색 큐브가 첫 화면의 대부분
+   COLOUR and TYPE: 깊은 남색 바탕, 금색 강조, Gowun Dodum + Noto Sans KR
+   LAYOUT: 제목, 관측 창, 버튼, 마커, 안내 순서의 한 열 */
+:root{color-scheme:dark;--bg:#0d1630;--panel:#15214a;--ink:#eef0f7;--dim:#a9b2cf;--gold:#ffd23f;--line:#2a3a6e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<style>
+.top{padding:22px 18px 8px;max-width:760px;margin:0 auto}
+h1{font:32px/1.1 "Gowun Dodum",serif;margin:0 0 6px;color:var(--gold)}
+.top p{margin:0;color:var(--dim)}
+</style>
+<header class="top">
+  <h1>이서 AR · 0단계</h1>
+  <p>마커를 비추면 그 위에 금색 큐브가 떠올라요.</p>
+</header>
+
+<style>
+.wrap{max-width:760px;margin:0 auto;padding:10px 18px}
+.stage{position:relative;background:#070c1d;border:1px solid var(--line);border-radius:14px;overflow:hidden;aspect-ratio:3/4;display:grid;place-items:center}
+.stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+.stage .hint{position:absolute;inset:auto 0 0 0;padding:10px 14px;background:linear-gradient(transparent,#070c1dcc);font-size:14px;color:var(--dim)}
+.stage .idle{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+button,.filebtn{min-height:48px;border-radius:12px;font:700 16px "Noto Sans KR",sans-serif;border:1px solid var(--gold);background:transparent;color:var(--gold);cursor:pointer;display:grid;place-items:center;padding:8px 12px;text-align:center}
+button.main{background:var(--gold);color:#0d1630}
+button:focus-visible,.filebtn:focus-within{outline:3px solid #fff;outline-offset:2px}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0}
+#status{margin:10px 2px 0;font-size:14px;color:var(--dim);min-height:1.6em}
+</style>
+<main class="wrap">
+  <div class="stage" id="stage">
+    <canvas id="view"></canvas>
+    <div class="idle" id="idle">아래 버튼을 눌러 시작하세요.<br>마커는 종이나 다른 화면에 띄워두면 돼요.</div>
+    <div class="hint" id="hint" hidden></div>
+  </div>
+  <div class="btns">
+    <button class="main" id="live" type="button">실시간 카메라</button>
+    <label class="filebtn">사진 찍어서 해보기
+      <input id="photo" type="file" accept="image/*" capture="environment">
+    </label>
+  </div>
+  <p id="status" role="status"></p>
+</main>
+
+<style>
+.card{max-width:760px;margin:6px auto;padding:16px 18px}
+.card h2{font:22px/1.2 "Gowun Dodum",serif;color:var(--gold);margin:0 0 10px}
+.marker{display:grid;grid-template-columns:140px 1fr;gap:16px;align-items:center;background:var(--panel);border-radius:14px;padding:14px}
+.marker img{width:140px;height:140px;background:#fff;border-radius:6px;image-rendering:pixelated;cursor:zoom-in}
+ol{margin:0;padding-left:1.3em}li{margin:4px 0}
+.big{position:fixed;inset:0;background:#fff;display:grid;place-items:center;z-index:9}
+.big img{width:min(92vw,92vh);image-rendering:pixelated}
+.big p{position:absolute;bottom:16px;color:#333;margin:0}
+@media(max-width:420px){.marker{grid-template-columns:1fr;justify-items:center;text-align:center}}
+</style>
+<section class="card">
+  <h2>마커</h2>
+  <div class="marker">
+    <img id="mk" alt="ArUco 4x4 마커 0번" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAAAAADo+/p2AAAIMElEQVR4Ae3BwQnAMADEMHv/oa8rGBrIo5UcvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjTSjkWacJc1oHI00o5FmnCXNaByNNKORZpwlzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI2cNRppRiPNaByNnDUaaUYjzWgcjZw1GmlGI81oHI3cMc6SZjSORu4YZ0kzGkcjd4yzpBmNo5E7xlnSjMbRyB3jLGlG42jkjnGWNKNxNHLHOEua0TgauWOcJc1oHI3cMc6SZjSORu4YZ0kzGkcjd4yzpBmNo5E7xlnSjMbRyB3jLGlG42jkjnGWNKNxNHLHOEua0TgauWOcJc1oHI3cMc6SZjSORu4YZ0kzGkcjd4yzpBmNo5E7xlnSjMbRyB3jLGlG42jkjnGWNKNxNHLHOEua0TgauWOcJc1oHI3cMc6SZjSORu4YZ0kzGkcjd4yzpBmNo5E7xlnSjMbRyB3jLGlG42jkjnGWNKNxNHLHOEua0TgauWOcJc1oHI3cMc6SZjSORu4YZ0kzGkcjd4yzpBmNo5E7xlnSjMbRyB3jLGlG42jkjnGWNKNxNHLHOEua0TgauWOcJc1oHI3cMRo5azSORu4YjZw1Gkcjd4xGzhqNo5E7RiNnjcbRyB2jkbNG42jkjtHIWaNxNHLHaOSs0TgauWM0ctZoHI3cMRo5azSORu4YjZw1Gkcjd4xGzhqNo5E7RiNnjcbRyB2jkbNG42jkjtHIWaNxNHLHaOSs0TgauWM0ctZoHI3cMRo5azSORu4YjZw1Gkcjd4xGzhqNo5E7RiNnjcbRyB2jkbNG42jkjtHIWaNxNHLHaOSs0TgauWM0ctZoHI3cMRo5azSORu4YjZw1Gkcjd4xGzhqNo5E7RiNnjcbRyB2jkbNG42jkjtHIWaNxNHLHaOSs0TgauWM0ctZoHI3cMRo5azSORu4YjZw1Gkcjd4xGzhqNo5E7RiNnjcbRyB2jkbNG42jkjtHIWaNxNHLHaOSs0TgauWM0ctZoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcjXzLaByNfMtoHI18y2gcvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzccvzce4PYgLjnJS3kAAAAASUVORK5CYII=">
+    <div>컴퓨터에서 받은 <b>marker.png</b>와 같은 마커예요. 종이에 인쇄하거나 컴퓨터·태블릿 화면에 띄우세요. 그림을 누르면 이 폰 화면에 크게 보여요.</div>
+  </div>
+</section>
+<section class="card">
+  <h2>잘 안 될 때</h2>
+  <ol>
+    <li>마커 주변의 흰 여백까지 다 보이게 비추세요.</li>
+    <li>화면 반사가 심하면 밝기를 낮추거나 각도를 바꿔보세요.</li>
+    <li>Claude 앱 안에서는 실시간 카메라가 막혀 있어요. 그때는 <b>사진 찍어서 해보기</b>를 쓰거나, 이 페이지를 GitHub Pages에 올려서 크롬으로 열면 실시간으로 돼요.</li>
+  </ol>
+</section>
+<div class="big" id="big" hidden><img alt="크게 본 마커" id="bigimg"><p>화면을 누르면 닫혀요</p></div>
+
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/dictionaries/aruco_4x4_1000.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/svd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/posit1.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const view = $('view'), ctx = view.getContext('2d');
+  const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true});
+  const GOLD = '#ffd23f', SIZE = 50, MARKER_ID = 0, DETECT_W = 480;
+  let detector = null, video = null, running = false;
+
+  const status = t => { $('status').textContent = t; };
+  const hint = t => { const h = $('hint'); h.hidden = !t; h.textContent = t || ''; };
+
+  function ready() {
+    if (!window.AR || !window.POS || !AR.DICTIONARIES.ARUCO_4X4_1000) {
+      status('인식 프로그램을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.');
+      return false;
+    }
+    if (!detector) detector = new AR.Detector({dictionaryName: 'ARUCO_4X4_1000'});
+    return true;
+  }
+
+  // 원본 이미지(src, w×h)를 view에 그리고, 마커를 찾아 큐브를 그림
+  function process(src, w, h) {
+    if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
+    ctx.drawImage(src, 0, 0, w, h);
+    const k = Math.min(1, DETECT_W / w), dw = Math.round(w * k), dh = Math.round(h * k);
+    work.width = dw; work.height = dh;
+    wctx.drawImage(src, 0, 0, dw, dh);
+    const found = detector.detect(wctx.getImageData(0, 0, dw, dh));
+    const m = found.find(x => x.id === MARKER_ID);
+    if (!m) { hint('마커를 찾는 중이에요'); return false; }
+    const corners = m.corners.map(c => ({x: c.x / k, y: c.y / k}));
+    drawCube(corners, w, h);
+    hint('찾았어요! 마커를 기울여 보세요');
+    return true;
+  }
+
+  function drawCube(corners, w, h) {
+    const f = Math.max(w, h);                       // 보정 전 임시 초점거리
+    const posit = new POS.Posit(SIZE, f);
+    const pose = posit.pose(corners.map(c => ({x: c.x - w / 2, y: -(c.y - h / 2)})));
+    const R = pose.bestRotation, t = pose.bestTranslation, s = SIZE / 2;
+    const base = [[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]];
+    const pts = base.concat(base.map(p => [p[0], p[1], -SIZE])).map(P => {
+      const X = R[0][0]*P[0] + R[0][1]*P[1] + R[0][2]*P[2] + t[0];
+      const Y = R[1][0]*P[0] + R[1][1]*P[1] + R[1][2]*P[2] + t[1];
+      const Z = R[2][0]*P[0] + R[2][1]*P[1] + R[2][2]*P[2] + t[2];
+      return [w / 2 + f * X / Z, h / 2 - f * Y / Z];
+    });
+    const lw = Math.max(2, w / 220);
+    ctx.lineWidth = lw; ctx.strokeStyle = GOLD; ctx.lineJoin = 'round';
+    ctx.fillStyle = 'rgba(255,210,63,0.35)';
+    ctx.beginPath(); pts.slice(4).forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.fill();
+    ctx.shadowColor = GOLD; ctx.shadowBlur = lw * 4;
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      [[i, j], [i + 4, j + 4], [i, i + 4]].forEach(([a, b]) => {
+        ctx.beginPath(); ctx.moveTo(...pts[a]); ctx.lineTo(...pts[b]); ctx.stroke();
+      });
+    }
+    ctx.shadowBlur = 0;
+    ctx.font = `700 ${Math.round(w / 26)}px "Noto Sans KR",sans-serif`; ctx.fillStyle = GOLD;
+    ctx.fillText(`거리 약 ${Math.round(Math.hypot(...t) / 10)} cm (대략)`, w * 0.04, h * 0.07);
+  }
+
+  async function startLive() {
+    if (!ready()) return;
+    if (running) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}}, audio: false});
+      video = document.createElement('video');
+      video.playsInline = true; video.muted = true; video.srcObject = stream;
+      await video.play();
+      running = true; $('idle').hidden = true;
+      status('실시간 모드예요. 마커는 5cm 크기를 기준으로 거리를 계산해요.');
+      const loop = () => {
+        if (!running) return;
+        if (video.videoWidth) process(video, video.videoWidth, video.videoHeight);
+        requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (e) {
+      status('여기서는 실시간 카메라를 쓸 수 없어요. "사진 찍어서 해보기"를 눌러주세요. 실시간으로 하려면 이 페이지를 GitHub Pages에 올려서 크롬으로 여세요.');
+    }
+  }
+
+  $('live').addEventListener('click', startLive);
+
+  $('photo').addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file || !ready()) return;
+    const img = new Image();
+    img.onload = () => {
+      running = false; $('idle').hidden = true;
+      const ok = process(img, img.naturalWidth, img.naturalHeight);
+      status(ok ? '사진 속 마커 위에 큐브를 세웠어요. 각도를 바꿔 한 장 더 찍어보세요.'
+                : '마커를 못 찾았어요. 흰 여백까지 보이게, 조금 더 가까이 찍어보세요.');
+      URL.revokeObjectURL(img.src);
+    };
+    img.src = URL.createObjectURL(file);
+    e.target.value = '';
+  });
+
+  $('mk').addEventListener('click', () => { $('bigimg').src = $('mk').src; $('big').hidden = false; });
+  $('big').addEventListener('click', () => { $('big').hidden = true; });
+}
+</script>
+</body>
+</html>
